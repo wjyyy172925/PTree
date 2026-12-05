@@ -3,3 +3,13 @@
 
 # replication-JFE/data/download_portfolios/Bi.csv
 # replication-JFE/data/download_portfolios/Uni.csv
+
+# 大数据文件（超出 GitHub 100MB 单文件限制，本地原始/中间数据不入库）
+data/*.parquet
+data/*.csv
+data/*.rds
+
+# 编译产物
+src/*.o
+src/*.dll
+src/*.so

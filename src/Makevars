@@ -1,7 +1,6 @@
-CCACHE=ccache
-CC=$(CCACHE) gcc
-CXX=$(CCACHE) g++
-CXX1X=$(CCACHE) g++
+CC=gcc
+CXX=g++
+CXX1X=g++
 CXX_STD=CXX17
 
 PKG_CFLAGS = $(SHLIB_OPENMP_CFLAGS)

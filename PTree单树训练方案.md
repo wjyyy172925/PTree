@@ -1,191 +1,186 @@
-# A 股 P-Tree 单树训练与样本内外评估方案
+﻿# A 股 P-Tree 单树滚动训练与样本外评估方案
 
-> 目标：用 `data/特征_论文54加Barra15_z值.parquet` 训练**一棵** P-Tree（不做 boosting），完成「训练集训练 → 验证集选参 → 测试集样本外评估」全流程。
+> 目标：使用 `data/特征_论文54加Barra15_z值.parquet` 训练 P-Tree 单树，按时间滚动训练并评估样本外表现。每个测试窗口只评估一次；最终报告汇总所有滚动测试窗口的 OOS 结果。
 
----
-
-## 1. 环境现状与前置准备
+## 1. 环境与数据准备
 
 | 项目 | 状态 | 说明 |
-|------|------|------|
-| R 环境 | ✅ 已装 | `C:\Program Files\R\R-4.3.2`（另有 `D:\R-4.5.0`） |
-| Rcpp / RcppArmadillo | ✅ 已装 | PTree 依赖 |
-| PTree 包 | ❌ 未装 | 需编译 `src/` 下 C++ 源码 |
-| R 的 arrow 包 | ❌ 未装 | 读 parquet 用，改用 Python 转 CSV 规避 |
-
-**前置步骤：**
-
-1. 编译安装 PTree 包（Windows 需 Rtools/编译工具链）：
-
-   ```r
-   install.packages("E:/PTree", repos = NULL, type = "source")
-   ```
-
-2. 用 Python（pandas）读 parquet，导出为 R 可读的 CSV（或 feather）：
-
-   ```python
-   import pandas as pd
-   df = pd.read_parquet(r"E:\PTree\data\特征_论文54加Barra15_z值.parquet")
-   df.to_csv(r"E:\PTree\data\cn_ptree.csv", index=False)
-   ```
-
----
-
-## 2. 数据映射（A 股列 → PTree 输入）
-
-依据论文复现脚本 `replication-JFE/test/P-Tree-a/main.R` 的构造方式：
-
-| PTree 参数 | A 股 parquet 列 | 说明 |
-|-----------|----------------|------|
-| `X`（分裂特征） | 69 个 `z_` 开头的列 | 对应论文 `splitting_chars` |
-| `R`（收益） | `ret_ex`（= `ret_w − rf_m`） | 对应论文 `xret` 超额收益；训练用缩尾版 |
-| `Y`（辅助向量） | 同 `R` | 第一棵树 `Y_train1 = xret` |
-| `Z`（工具变量） | 前 5 个 `z_` 列 + `cbind(1, …)` | 对应论文 `instruments = top5chars` |
-| `H`（基准因子） | 任意（如 `rf_m`） | `no_H1 = TRUE` 时被忽略 |
-| `portfolio_weight` | `mv_float` | 叶内市值加权 |
-| `loss_weight` | `mv_float` | 同论文用 `lag_me` |
-| `stocks` | `as.numeric(factor(Stkcd)) - 1` | 必须从 0 开始 |
-| `months` | `as.numeric(factor(ym)) - 1` | 必须从 0 开始 |
-| `first/second_split_var` | `0:68` | 69 个特征列索引（从 0 开始） |
-
----
-
-## 3. 样本三划分
-
-数据覆盖 2000-01 ~ 2025-12（312 个月 = 26 年）：
-
-| 集合 | 时间 | 月数 | 用途 |
-|------|------|------|------|
-| 训练集 train | 2000-01 ~ 2012-12 | 156 | 生长树 |
-| 验证集 val | 2013-01 ~ 2018-12 | 72 | 选超参数（`num_iter`） |
-| 测试集 test | 2019-01 ~ 2025-12 | 84 | 最终 OOS 评估（只用一次） |
-
----
-
-## 4. 训练流程（八步）
-
-```
-① 编译安装 PTree 包
-② Python 读 parquet → 导出 CSV；R 读入并构造 X/R/Y/Z/权重/索引
-③ 三划分 train / val / test
-④ 训练集上训练多棵树：num_iter ∈ {3, 5, 7, 9, 11, 13}
-⑤ 验证集上算各树切点组合的夏普比率 → 选最优 num_iter
-⑥ 用最优 num_iter 在 train+val 上训练最终树（默认做）
-⑦ 样本内评估：fit$ft / fit$portfolio
-⑧ 测试集 OOS 评估：predict() → pred$ft / pred$portfolio
-```
-
-> `num_iter = k` → `k + 1` 个叶基组合；候选 `{3,5,7,9,11,13}` 对应 `{4,6,8,10,12,14}` 个叶（论文基准为 `num_iter=9` → 10 叶）。
-
----
-
-## 5. 关键参数（沿用论文复现脚本）
+|---|---|---|
+| R 环境 | 已安装 | `C:\Program Files\R\R-4.3.2`（另有 `D:\R-4.5.0`） |
+| Rcpp / RcppArmadillo | 已安装 | PTree 依赖 |
+| PTree 包 | 待安装 | 从 `src/` 编译安装；Windows 需要 Rtools |
+| R arrow 包 | 未安装 | 可用 Python pandas 读取 Parquet 并导出 CSV |
 
 ```r
-min_leaf_size = 20        # 叶最小股票数（终止条件）
-max_depth     = 10        # 最大深度（终止条件）
-num_iter      = 9         # 候选集 {3,5,7,9,11,13}
-num_cutpoints = 4         # 对应 z 值四分位切点 -0.6/-0.2/0.2/0.6
-equal_weight  = FALSE     # 市值加权（非等权）
-no_H1         = TRUE      # 第一棵树不用基准因子
-abs_normalize = TRUE      # SDF 权重按 sum(abs(w)) 归一
+install.packages("E:/PTree", repos = NULL, type = "source")
+```
+
+```python
+import pandas as pd
+
+src = r"E:\PTree\data\特征_论文54加Barra15_z值.parquet"
+dst = r"E:\PTree\data\cn_ptree.csv"
+df = pd.read_parquet(src)
+df.to_csv(dst, index=False)
+```
+
+导出前应确认 `Stkcd`、`ym`、`ym_act` 保持字符型，避免股票代码前导零丢失。
+
+## 2. 数据映射
+
+依据论文复现脚本 `replication-JFE/test/P-Tree-a/main.R` 的字段构造：
+
+| PTree 参数 | A 股数据列 | 说明 |
+|---|---|---|
+| `X` | 所有 `z_` 开头的列（当前 69 列） | 分裂特征 |
+| `R` | `ret_ex` | 缩尾后的超额收益，用于训练 |
+| `Y` | `ret_ex` | 第一棵树的辅助向量 |
+| `Z` | 前 5 个 `z_` 特征及常数项 | 工具变量 |
+| `H` | `rf_m` | `no_H1 = TRUE` 时忽略 |
+| `portfolio_weight` | `mv_float` | 市值加权 |
+| `loss_weight` | `mv_float` | 损失函数权重 |
+| `stocks` | `Stkcd` 编码为从 0 开始的整数 | 股票索引 |
+| `months` | 月份索引 | 在每个训练窗口内从 0 重新编码 |
+
+收益时序需要特别注意：`ym` 是信号月，`ym_act` 是收益兑现月。**训练、验证和测试的边界按 `ym_act` 划分**，以免将跨期收益标签放入错误集合。特征只能使用对应信号月及之前可获得的信息。
+
+## 3. 滚动窗口与集合划分
+
+数据的信号月份覆盖 2000-01 至 2025-12。采用固定长度的滚动训练窗口，每次向前移动 12 个月：
+
+| 集合 | 长度 | 用途 |
+|---|---:|---|
+| 训练集 train | 连续 72 个月（6 年） | 拟合该窗口的单棵树 |
+| 验证集 val | 随后的 24 个月（2 年） | 每折独立选择超参，兼作稳定性检查 |
+| 测试集 test | 再随后的 24 个月（2 年） | 该折唯一的最终样本外评估，只用一次 |
+| 滚动步长 | 12 个月 | 下一折整体向前滚动一年 |
+
+按收益兑现月 `ym_act` 划分时，首折示意如下：
+
+| 折 | 训练集（ym_act） | 验证集（ym_act） | 测试集（ym_act） |
+|---|---|---|---|
+| 1 | 2000-02 ~ 2006-01 | 2006-02 ~ 2008-01 | 2008-02 ~ 2010-01 |
+| 2 | 2001-02 ~ 2007-01 | 2007-02 ~ 2009-01 | 2009-02 ~ 2011-01 |
+| ... | ... | ... | ... |
+| 17 | 2016-02 ~ 2022-01 | 2022-02 ~ 2024-01 | 2024-02 ~ 2026-01 |
+
+因此会得到 17 个滚动测试窗口，每个窗口 24 个月，覆盖 2008-02 ~ 2026-01。数据兑现月 `ym_act` 实际覆盖 2000-02 ~ 2026-01（共 312 个月），72 + 24 + 24 = 120 个月的总窗口长度容纳 17 折、每折向前滚动 12 个月。落地时应先检查每个窗口的行数（注意 2006 年样本缺口）；若某个月份行数异常，按完整窗口生成折，不要通过截断或补齐制造月份。
+
+采用 6 年训练期，是在「树深度受窗口内最早月份股票数制约」与「协方差估计稳定性」之间取的平衡点：更长的窗口会因前期股票数增长近 2 倍而持续拖累分裂上限，更短的窗口则使 10 个叶子的协方差矩阵样本/维度比逼近稳定下限。2 年验证和 2 年测试窗口让每一折都覆盖完整季节周期。若结果对窗口长度敏感，可将 5 年和 7 年训练窗口作为预先声明的稳健性分析，不能看过测试结果后再挑选表现最好的一种。
+
+### 验证集的使用规则
+
+- 每个滚动折独立选择超参：在该折 train 上拟合候选配置、在 val 上选定，确定后可选用 train + val 重训，再预测 test。不同折允许选出不同超参，不能跨折复用或事后平均。
+- 若 `num_iter`、叶子大小、深度和其他参数全部预先固定，验证集只用于诊断和稳定性报告；此时可将 train 与 val 合并后重训，再预测 test。
+- 测试集不得用于选参、改特征或决定窗口长度，每折测试集只用一次。测试数据在之后的滚动折中可作为历史训练数据，这是 walk-forward 评估的正常设定。
+
+**标签边界 / 泄漏处理：**所有集合都依据收益兑现月 `ym_act` 判定，而不是信号月 `ym`。生成窗口后要验证每一行只属于一个集合，且训练标签的兑现日期不晚于训练边界。如果所用 PTree 接口按 `ym` 或月份索引构造收益组合，需要确认其时间含义；必要时在集合边界留出至少一个标签周期的 purge gap。
+
+## 4. 训练与评估流程
+
+1. 编译并安装 PTree。
+2. 用 Python 读取 Parquet 并导出 CSV，R 读取后构造 `X/R/Y/Z/H`、权重、股票和月份索引。
+3. 以 `ym_act` 生成 17 个滚动折；逐折检查日期边界、样本数和股票数。
+4. 每折按训练窗口重新编码股票/月索引，并只用该折训练集计算 `num_stocks`、`num_months`。
+5. 按验证规则决定参数；如选定配置后重训，使用 train + val 拟合该折的最终单树。
+6. 在 test 上调用 `predict()`，保存预测、叶节点归属和组合结果。
+7. 汇总全部测试折，报告年度表现、跨年度均值/中位数及完整 OOS 时间序列指标。
+
+配置沿用论文基准：`num_iter = 9`，即 10 个叶组合，不做 boosting。每个滚动折单独训练一棵树；跨折树结构可以变化，应保留每折结构供稳定性比较。
+
+## 5. 关键参数
+
+```r
+min_leaf_size = 20        # 叶节点最小股票数
+max_depth     = 10        # 最大树深度
+num_iter      = 9         # 固定为 10 个叶组合
+num_cutpoints = 4         # z 值分位切点 -0.6/-0.2/0.2/0.6
+equal_weight  = FALSE     # 市值加权
+no_H1         = TRUE
+abs_normalize = TRUE
 weighted_loss = FALSE
 lambda_mean   = 0
-lambda_cov    = 1e-4      # Σ 正则化
+lambda_cov    = 1e-4
 lambda_mean_factor = 0
 lambda_cov_factor  = 1e-5
 eta = 1
 early_stop = FALSE
 stop_threshold = 1
 lambda_ridge = 0
-a1 = 0; a2 = 0; list_K = matrix(rep(0,3), nrow=3, ncol=1)
-random_split = FALSE      # 用夏普准则，非随机切分
+random_split = FALSE      # 使用夏普准则，非随机切分
 ```
 
----
+> 实际运行前需确认上述参数名和位置参数顺序与本地 PTree 版本的函数签名一致。候选参数若要通过验证集选择，应在运行前写明候选范围和选择指标。
 
-## 6. R 侧核心代码骨架
+## 6. R 侧滚动折框架
+
+以下代码展示按 `ym_act` 构造年度折的方式。`fit_one_tree()` 和 `predict_one_tree()` 代表现有 PTree 拟合、预测调用；将原方案中的参数构造接入这两个位置。预测 API 的月份编码规则应以本地包实现为准。
 
 ```r
 library(PTree)
-
-# 读入 CSV
 df <- read.csv("E:/PTree/data/cn_ptree.csv", stringsAsFactors = FALSE)
+df$ym_act <- as.character(df$ym_act)
 
-# 列拆分
-z_cols <- grep("^z_", names(df), value = TRUE)      # 69 个分裂特征
-X <- as.matrix(df[, z_cols])
-R <- df$ret_ex                                       # 训练收益（缩尾超额）
-Y <- df$ret_ex                                       # 辅助向量
-Z <- cbind(1, df[, z_cols[1:5]])                     # 前 5 个特征 + 常数
-H <- df$rf_m                                         # no_H=TRUE 时被忽略
-portfolio_weight <- df$mv_float
-loss_weight      <- df$mv_float
-stocks <- as.numeric(factor(df$Stkcd)) - 1
-months <- as.numeric(factor(df$ym)) - 1
-first_split_var  <- 0:68
-second_split_var <- 0:68
+# 保持整表按兑现月和股票排序，所有月份边界均使用 ym_act。
+stopifnot(!anyNA(df$ym_act), !anyNA(df$Stkcd))
 
-# 三划分（按 ym）
-train_idx <- df$ym <= "2012-12"
-val_idx   <- df$ym >= "2013-01" & df$ym <= "2018-12"
-test_idx  <- df$ym >= "2019-01"
+months_all <- sort(unique(df$ym_act))   # 2000-02 ... 2026-01，共 312 个月
 
-# 训练一棵树
-fit <- PTree(R[train_idx], Y[train_idx], X[train_idx,], Z[train_idx,],
-             H[train_idx], portfolio_weight[train_idx], loss_weight[train_idx],
-             stocks[train_idx], months[train_idx],
-             first_split_var, second_split_var,
-             num_stocks, num_months,
-             min_leaf_size, max_depth, num_iter, num_cutpoints,
-             eta, equal_weight, no_H1, abs_normalize, weighted_loss,
-             lambda_mean, lambda_cov, lambda_mean_factor, lambda_cov_factor,
-             early_stop, stop_threshold, lambda_ridge, a1, a2, list_K, random_split)
+train_len <- 72L   # 6 年
+val_len   <- 24L   # 2 年
+test_len  <- 24L   # 2 年
+step      <- 12L   # 每折向前滚动一年
 
-# 样本外预测
-pred <- predict(fit, X[test_idx,], R[test_idx], months[test_idx], mv_float[test_idx])
+n_total <- length(months_all)
+n_folds <- (n_total - train_len - val_len - test_len) %/% step + 1L   # 17
+
+folds <- lapply(seq_len(n_folds), function(k) {
+  i0 <- (k - 1L) * step
+  train_months <- months_all[(i0 + 1L) : (i0 + train_len)]
+  val_months   <- months_all[(i0 + train_len + 1L) : (i0 + train_len + val_len)]
+  test_months  <- months_all[(i0 + train_len + val_len + 1L) : (i0 + train_len + val_len + test_len)]
+
+  list(
+    fold = k,
+    train = df$ym_act %in% train_months,
+    val   = df$ym_act %in% val_months,
+    test  = df$ym_act %in% test_months
+  )
+})
+
+# 对每个 fold：
+# 1) 检查 train / val / test 非空、日期不重叠且月份完整；
+# 2) 只用训练部分拟合预处理步骤并重新编码 stocks / months；
+# 3) 按预先规定的验证流程定参数，必要时用 train + val 重训；
+# 4) 预测该折 test，保存预测值、ym_act、Stkcd、leaf_index 和组合收益。
 ```
 
-> 注：`num_stocks` / `num_months` 需按训练集统计；`months` 索引须对每个切分重新 `factor` 从 0 起。
+注：示意代码按 `ym_act` 的有序月份序列切分，首折训练期 2000-02 ~ 2006-01、验证期 2006-02 ~ 2008-01、测试期 2008-02 ~ 2010-01；末折测试期 2024-02 ~ 2026-01。这样直接使用实际兑现月序列，无需避开 `ym_act` 起始于 2000-02 的问题。运行前仍需检查实际月份覆盖。
 
----
+## 7. 样本内与验证诊断
 
-## 7. 样本内评估输出（⑦）
+逐折保存训练拟合结果和验证诊断，不把验证结果称为最终 OOS。建议记录：
 
-| 输出 | 来源 | 指标 |
-|------|------|------|
-| 树结构图 | `fit$tree` | 各节点切分特征 + 阈值 |
-| 叶基组合画像 | `fit$portfolio` + `leaf_index` | 每叶收益序列、平均收益、波动率、夏普、CAPM α/β/R²、叶规模（月度中位数股票数）、特征画像 |
-| 切点组合因子 | `fit$ft` | 年化收益、波动率、年化夏普（月夏普×√12）、CAPM α |
-| 叶权重 | `fit$leaf_weight` | 各叶在切点组合中的多空权重 |
+- 树结构、分裂特征、切分阈值及叶节点股票数。
+- 叶组合和切点组合的年化收益、波动率、夏普、CAPM alpha。
+- 验证年度表现和叶节点规模，用于发现拟合不稳定或空叶问题。
+- 训练期与验证期表现差异，作为过拟合诊断。
 
----
+## 8. 滚动测试期 OOS 指标与交付物
 
-## 8. 样本外评估输出（⑧）
+每折测试结果合并为一个按兑现月排序的 OOS 序列，同时保留分年度结果：
 
-| 输出 | 来源 | 指标 |
-|------|------|------|
-| OOS 切点组合 | `pred$ft` | OOS 年化夏普、年化收益、波动率、最大回撤、CAPM α、信息比率 IR |
-| OOS 各叶表现 | `pred$portfolio` | 逐叶样本外收益/夏普 |
-| 叶成分变化 | `pred$leaf_index` | 每只股票每月落点 → **月度换手率**（换叶股票占比） |
-| IS vs OOS 对比 | `fit$ft` vs `pred$ft` | 夏普/α 落差 → 过拟合程度 |
+- 测试期年化收益、年化波动率、夏普、最大回撤、CAPM alpha、信息比率。
+- 每年及全部测试月份的结果；跨年度均值、中位数和年度胜率（测试期覆盖 2008-02 ~ 2026-01）。
+- 各叶 OOS 收益、`leaf_index`、叶成员变化和月度换手率。
+- 每折树结构和叶权重，用于评估树结构稳定性。
 
----
+交付文件建议包括：每折配置及日期边界、树结构、验证指标、测试预测与叶归属、月度 OOS 组合收益，以及跨折汇总表。所有结果须带折号和 `ym_act`，避免训练、验证和测试结果混淆。
 
-## 9. 最终交付物清单
+## 9. 数据边界与注意事项
 
-1. `fit` 树结构（可画树图，对照论文图 4）
-2. 10 个叶基组合的画像表（收益/夏普/α/规模/特征）
-3. 切点组合因子的样本内 + OOS 绩效表（夏普、α、IR、回撤）
-4. 月度叶成分与换手率统计
-5. 结果 CSV（`fit$ft`、`fit$portfolio`、`pred$ft`、`pred$portfolio`、`pred$leaf_index`）
-
----
-
-## 10. 边界与注意
-
-1. **CAPM α / 夏普 / IR 可直接用现有数据算**（`rf_m`、`bench`、`bench_ex` 均在 parquet 内）。
-2. **FF5 / Q5 等多因子 α 需额外数据**：A 股五因子不在当前 parquet 中，如需另行准备。
-3. **收益口径**：训练用 `ret_ex`（缩尾超额），OOS 真实盈亏用 `ret_raw_ex`（未缩尾）。
-4. **对齐**：`ym` 是信号月，收益在 `ym+1` 兑现；`rf_m`/`bench` 已按实现月对齐，勿用 `ym` 直接合并。
-5. **换手率**：论文未报告换手/成本，本方案通过 `pred$leaf_index` 补上月度换手统计。
+1. 现有逐月股票数统计显示，2006-01 至 2006-09 的样本量从 493 降至 97，2006-10 回到 722。滚动建模前应核查这一段是否为数据缺失、筛选规则变化或真实样本范围变化；不能将其直接解释为市场股票数变化。
+2. `ret_ex` 用于训练，未缩尾的 `ret_raw_ex` 可用于真实盈亏评估；必须事先确定口径并在所有折保持一致。
+3. `ym` 是信号月、`ym_act` 是收益兑现月；收益、`rf_m`、`bench` 和 `bench_ex` 的月份口径应核对后再计算 alpha、夏普和超额收益。
+4. 因子如在全样本上标准化、去极值、填补缺失或筛选特征，会泄漏未来信息。任何需要估计参数的预处理都应在每折训练集拟合，再应用到验证和测试集。
+5. 当前数据没有 FF5 / Q5 因子；若计算多因子 alpha，需另行准备并按收益兑现月对齐。

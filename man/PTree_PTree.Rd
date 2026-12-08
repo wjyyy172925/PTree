@@ -35,7 +35,9 @@ PTree(
   a1=0, 
   a2=0, 
   list_K, 
-  random_split = FALSE
+  random_split = FALSE,
+  lambda_turnover = 0,
+  turnover_cost_rate = 0
 )
 }
 \arguments{
@@ -98,6 +100,10 @@ PTree(
 \item{list_K}{Matrix, regularization for tree structure, use default, not activated.}
 
 \item{random_split}{Bool, default FALSE, use Sharpe ratio criteria; if TRUE, use random split criteria.}
+
+\item{lambda_turnover}{Nonnegative penalty on average monthly one-way turnover during split selection.}
+
+\item{turnover_cost_rate}{Per-side transaction cost rate deducted from candidate monthly net returns.}
 }
 
 \description{

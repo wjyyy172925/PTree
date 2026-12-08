@@ -13,3 +13,8 @@ data/*.rds
 src/*.o
 src/*.dll
 src/*.so
+
+*.csv
+*.md
+*.log
+*.Rd

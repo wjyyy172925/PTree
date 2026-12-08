@@ -30,8 +30,10 @@
 #' @param a2 Scalar, regularization for tree structure, use default, not activated.
 #' @param list_K Matrix, regularization for tree structure, use default, not activated.
 #' @param random_split Bool, default FALSE, use Sharpe ratio criteria; if TRUE, use random split criteria.
+#' @param lambda_turnover Nonnegative penalty on average monthly one-way turnover during split selection.
+#' @param turnover_cost_rate Per-side transaction cost rate applied to candidate monthly strategy returns.
 #' @export
-PTree <- function(R, Y, X, Z, H, portfolio_weight, loss_weight, stocks, months, first_split_var, second_split_var, num_stocks, num_months, min_leaf_size, max_depth, num_iter, num_cutpoints, eta = 1.0, equal_weight = FALSE, no_H = FALSE, abs_normalize = FALSE, weighted_loss = FALSE, lambda_mean = 0, lambda_cov = 0, lambda_mean_factor = 0, lambda_cov_factor = 0, early_stop = FALSE, stop_threshold = 0.95, lambda_ridge = 0, a1 = 0.05, a2 = 1.0, list_K, random_split = FALSE) {
+PTree <- function(R, Y, X, Z, H, portfolio_weight, loss_weight, stocks, months, first_split_var, second_split_var, num_stocks, num_months, min_leaf_size, max_depth, num_iter, num_cutpoints, eta = 1.0, equal_weight = FALSE, no_H = FALSE, abs_normalize = FALSE, weighted_loss = FALSE, lambda_mean = 0, lambda_cov = 0, lambda_mean_factor = 0, lambda_cov_factor = 0, early_stop = FALSE, stop_threshold = 0.95, lambda_ridge = 0, a1 = 0.05, a2 = 1.0, list_K, random_split = FALSE, lambda_turnover = 0, turnover_cost_rate = 0) {
     R <- as.matrix(R)
     Y <- as.matrix(Y)
     X <- as.matrix(X)
@@ -40,7 +42,7 @@ PTree <- function(R, Y, X, Z, H, portfolio_weight, loss_weight, stocks, months, 
 
     unique_months <- sort(unique(months))
 
-    output <- PTree_cpp(R, Y, X, Z, H, portfolio_weight, loss_weight, stocks, months, unique_months, first_split_var, second_split_var, num_stocks, num_months, min_leaf_size, max_depth, num_iter, num_cutpoints, eta, equal_weight, no_H, abs_normalize, weighted_loss, lambda_mean, lambda_cov, lambda_mean_factor, lambda_cov_factor, early_stop, stop_threshold, lambda_ridge, a1, a2, list_K, random_split)
+    output <- PTree_cpp(R, Y, X, Z, H, portfolio_weight, loss_weight, stocks, months, unique_months, first_split_var, second_split_var, num_stocks, num_months, min_leaf_size, max_depth, num_iter, num_cutpoints, eta, equal_weight, no_H, abs_normalize, weighted_loss, lambda_mean, lambda_cov, lambda_mean_factor, lambda_cov_factor, early_stop, stop_threshold, lambda_ridge, a1, a2, list_K, random_split, lambda_turnover, turnover_cost_rate)
 
     class(output) <- "PTree"
 

@@ -6,7 +6,7 @@
 
 // [[Rcpp::depends(RcppArmadillo)]]
 // [[Rcpp::export]]
-Rcpp::List PTree_cpp(arma::vec R, arma::vec Y, arma::mat X, arma::mat Z, arma::mat H, arma::vec portfolio_weight, arma::vec loss_weight, arma::vec stocks, arma::vec months, arma::vec unique_months, arma::vec first_split_var, arma::vec second_split_var, size_t num_stocks, size_t num_months, size_t min_leaf_size = 100, size_t max_depth = 5, size_t num_iter = 30, size_t num_cutpoints = 4, double eta = 1.0, bool equal_weight = false, bool no_H = false, bool abs_normalize = false, bool weighted_loss = false, double lambda_mean = 0, double lambda_cov = 0, double lambda_mean_factor = 0, double lambda_cov_factor = 0, bool early_stop = false, double stop_threshold = 0.95, double lambda_ridge = 0, double a1 = 0.05, double a2 = 1.0, arma::mat list_K = arma::zeros(2, 2), bool random_split = false)
+Rcpp::List PTree_cpp(arma::vec R, arma::vec Y, arma::mat X, arma::mat Z, arma::mat H, arma::vec portfolio_weight, arma::vec loss_weight, arma::vec stocks, arma::vec months, arma::vec unique_months, arma::vec first_split_var, arma::vec second_split_var, size_t num_stocks, size_t num_months, size_t min_leaf_size = 100, size_t max_depth = 5, size_t num_iter = 30, size_t num_cutpoints = 4, double eta = 1.0, bool equal_weight = false, bool no_H = false, bool abs_normalize = false, bool weighted_loss = false, double lambda_mean = 0, double lambda_cov = 0, double lambda_mean_factor = 0, double lambda_cov_factor = 0, bool early_stop = false, double stop_threshold = 0.95, double lambda_ridge = 0, double a1 = 0.05, double a2 = 1.0, arma::mat list_K = arma::zeros(2, 2), bool random_split = false, double lambda_turnover = 0, double turnover_cost_rate = 0)
 {
     // we assume the number of months is continuous
     std::map<size_t, size_t> months_list;
@@ -20,7 +20,7 @@ Rcpp::List PTree_cpp(arma::vec R, arma::vec Y, arma::mat X, arma::mat Z, arma::m
     }
 
     // initialize state class to save data objects
-    State state(X, Y, R, Z, H, portfolio_weight, loss_weight, stocks, months, first_split_var, second_split_var, num_months, months_list, num_stocks, min_leaf_size, max_depth, num_cutpoints, equal_weight, no_H, abs_normalize, weighted_loss, eta, lambda_mean, lambda_cov, lambda_mean_factor, lambda_cov_factor, early_stop, stop_threshold, lambda_ridge, a1, a2, list_K, random_split);
+    State state(X, Y, R, Z, H, portfolio_weight, loss_weight, stocks, months, first_split_var, second_split_var, num_months, months_list, num_stocks, min_leaf_size, max_depth, num_cutpoints, equal_weight, no_H, abs_normalize, weighted_loss, eta, lambda_mean, lambda_cov, lambda_mean_factor, lambda_cov_factor, early_stop, stop_threshold, lambda_ridge, a1, a2, list_K, random_split, lambda_turnover, turnover_cost_rate);
 
     APTreeModel model(lambda_cov);
 

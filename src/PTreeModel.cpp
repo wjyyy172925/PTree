@@ -412,6 +412,72 @@ void APTreeModel::calculate_criterion_one_variable(State &state, size_t var, std
             // mean variance efficient portfolio
             ft = all_portfolio * weight;
 
+            // Optional regularization on the average one-way turnover of the
+            // candidate's stock-level target holdings.  Each column of
+            // all_portfolio corresponds to the same leaf column in weight.
+            double average_turnover = 0.0;
+            arma::vec turnover_by_month(state.num_months, arma::fill::zeros);
+            if ((state.lambda_turnover > 0.0 || state.turnover_cost_rate > 0.0) && state.num_months > 1)
+            {
+                arma::uvec leaf_col((*state.X).n_rows);
+                leaf_col.fill(std::numeric_limits<arma::uword>::max());
+                arma::mat leaf_weight_sum(state.num_months, n_leafs, arma::fill::zeros);
+                size_t other_col = 2;
+
+                for (size_t leaf = 0; leaf < num_nodes; ++leaf)
+                {
+                    arma::umat *leaf_order = bottom_nodes_vec[leaf]->Xorder;
+                    if (leaf == node_ind)
+                    {
+                        for (size_t jj = 0; jj < leaf_order->n_rows; ++jj)
+                        {
+                            size_t row = (*leaf_order)(jj, 0);
+                            size_t month_ind = state.months_list->at((size_t)(*state.months)(row));
+                            size_t col = ((*state.X)(row, var) <= cutpoint) ? 0 : 1;
+                            leaf_col(row) = col;
+                            leaf_weight_sum(month_ind, col) += state.equal_weight ? 1.0 : (*state.weight)(row);
+                        }
+                    }
+                    else
+                    {
+                        for (size_t jj = 0; jj < leaf_order->n_rows; ++jj)
+                        {
+                            size_t row = (*leaf_order)(jj, 0);
+                            size_t month_ind = state.months_list->at((size_t)(*state.months)(row));
+                            leaf_col(row) = other_col;
+                            leaf_weight_sum(month_ind, other_col) += state.equal_weight ? 1.0 : (*state.weight)(row);
+                        }
+                        ++other_col;
+                    }
+                }
+
+                arma::mat holdings(state.num_months, state.num_stocks, arma::fill::zeros);
+                for (size_t row = 0; row < (*state.X).n_rows; ++row)
+                {
+                    size_t col = leaf_col(row);
+                    if (col == std::numeric_limits<arma::uword>::max()) continue;
+                    size_t month_ind = state.months_list->at((size_t)(*state.months)(row));
+                    size_t stock = (size_t)(*state.stocks)(row);
+                    double base_weight = state.equal_weight ? 1.0 : (*state.weight)(row);
+                    double denom = leaf_weight_sum(month_ind, col);
+                    if (denom > 0.0)
+                        holdings(month_ind, stock) += weight(col) * base_weight / denom;
+                }
+
+                for (size_t month_ind = 1; month_ind < state.num_months; ++month_ind)
+                {
+                    turnover_by_month(month_ind) = 0.5 * arma::accu(arma::abs(holdings.row(month_ind) - holdings.row(month_ind - 1)));
+                    average_turnover += turnover_by_month(month_ind);
+                }
+                average_turnover /= (state.num_months - 1);
+            }
+
+            // The split score uses net strategy returns.  Keep the gross
+            // portfolio return for weight estimation above, then deduct both
+            // sides of trading at 5 bps per side (c = 0.0005).
+            if (state.turnover_cost_rate > 0.0)
+                ft -= 2.0 * state.turnover_cost_rate * turnover_by_month;
+
             // after calculating ft, find MVE with the market H
 
             all_portfolio2.resize(state.num_months, (1 + (*state.H).n_cols));
@@ -450,10 +516,10 @@ void APTreeModel::calculate_criterion_one_variable(State &state, size_t var, std
 
             if (state.no_H){
                 // No Benchmark.
-                output[i] = (-1.0) * abs(arma::mean(arma::mean(ft)) / arma::mean(arma::stddev(ft)) * sqrt(12)) + state.a1 * pow((double)num_nodes, state.a2) + arma::accu(state.a1 * arma::pow(*state.list_K, state.a2));    
+                output[i] = (-1.0) * abs(arma::mean(arma::mean(ft)) / arma::mean(arma::stddev(ft)) * sqrt(12)) + state.a1 * pow((double)num_nodes, state.a2) + arma::accu(state.a1 * arma::pow(*state.list_K, state.a2)) + state.lambda_turnover * average_turnover;
             }else{
                 // With Benchmark.
-                output[i] = (-1.0) * abs(arma::mean(arma::mean(ft2)) / arma::mean(arma::stddev(ft2)) * sqrt(12)) + state.a1 * pow((double)num_nodes, state.a2) + arma::accu(state.a1 * arma::pow(*state.list_K, state.a2));
+                output[i] = (-1.0) * abs(arma::mean(arma::mean(ft2)) / arma::mean(arma::stddev(ft2)) * sqrt(12)) + state.a1 * pow((double)num_nodes, state.a2) + arma::accu(state.a1 * arma::pow(*state.list_K, state.a2)) + state.lambda_turnover * average_turnover;
             }
         }
 

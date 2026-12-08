@@ -96,13 +96,15 @@ public:
     
     // for randome split.
     bool random_split;
+    double lambda_turnover;
+    double turnover_cost_rate;
 
     // parameter for XBART tree regularization prior
     double alpha;
     double beta;
     
     // state for APTree model
-    State(arma::mat &X, arma::vec &Y, arma::vec &R, arma::mat &Z, arma::mat &H, arma::vec &portfolio_weight, arma::vec &loss_weight, arma::vec &stocks, arma::vec &months, arma::vec &first_split_var, arma::vec &second_split_var, size_t &num_months, std::map<size_t, size_t> &months_list, size_t &num_stocks, size_t &min_leaf_size, size_t &max_depth, size_t &num_cutpoints, bool &equal_weight, bool &no_H, bool &abs_normalize, bool &weighted_loss, double &eta, double &lambda_mean, double &lambda_cov, double &lambda_mean_factor, double &lambda_cov_factor, bool &early_stop, double &stop_threshold, double &lambda_ridge, double &a1, double &a2, arma::mat &list_K, bool &random_split)
+    State(arma::mat &X, arma::vec &Y, arma::vec &R, arma::mat &Z, arma::mat &H, arma::vec &portfolio_weight, arma::vec &loss_weight, arma::vec &stocks, arma::vec &months, arma::vec &first_split_var, arma::vec &second_split_var, size_t &num_months, std::map<size_t, size_t> &months_list, size_t &num_stocks, size_t &min_leaf_size, size_t &max_depth, size_t &num_cutpoints, bool &equal_weight, bool &no_H, bool &abs_normalize, bool &weighted_loss, double &eta, double &lambda_mean, double &lambda_cov, double &lambda_mean_factor, double &lambda_cov_factor, bool &early_stop, double &stop_threshold, double &lambda_ridge, double &a1, double &a2, arma::mat &list_K, bool &random_split, double &lambda_turnover, double &turnover_cost_rate)
     {
         this->X = &X;
         this->Y = &Y;
@@ -132,6 +134,8 @@ public:
         this->weighted_loss = weighted_loss;
         this->overall_loss = std::numeric_limits<double>::max(); // start from the largest criterion value
         this->random_split = random_split;
+        this->lambda_turnover = lambda_turnover;
+        this->turnover_cost_rate = turnover_cost_rate;
 
         // Initialize the current_ft as zeros
         this->current_ft = arma::vec(H.n_rows, arma::fill::zeros);
